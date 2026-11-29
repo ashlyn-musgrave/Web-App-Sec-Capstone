@@ -11,6 +11,14 @@ import auth
 from werkzeug.utils import secure_filename 
 from flask_swagger_ui import get_swaggerui_blueprint
 from flask_cors import CORS
+
+# --- Added for login rate limiting (authentication) --------
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+# ----Added for password validation (authentication) ---------
+from password_validation import password_validation_error
+
 from database import (
     init_connection_pool,
     init_db,
@@ -35,6 +43,14 @@ load_dotenv()
 
 # Initialize Flask app
 app = Flask(__name__)
+
+# Initialize the rate limiter
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri="memory://"
+)
+
 CORS(app)
 
 # Initialize database connection pool
@@ -68,7 +84,7 @@ swaggerui_blueprint = get_swaggerui_blueprint(
 )
 
 app.register_blueprint(swaggerui_blueprint, url_prefix=SWAGGER_URL)
-init_auth_routes(app)
+init_auth_routes(app, limiter)
 init_merchant_payment_routes(app)
 
 # Hardcoded secret key (CWE-798)
@@ -333,6 +349,16 @@ def register():
                     'status': 'error',
                     'message': validation_error
                 }), 400
+
+            # Get and validate password
+            password = user_data.get('password')
+            validation_error = password_validation_error(password)
+
+            if validation_error:
+                return jsonify({
+                    'status': 'error',
+                    'message': validation_error
+                }), 400
             
             # Check if username exists
             existing_user = execute_query(
@@ -407,6 +433,8 @@ def register():
     return render_template('register.html')
 
 @app.route('/login', methods=['GET', 'POST'])
+# Apply rate limiter to login route
+@limiter.limit("5 per minute", methods=["POST"])
 def login():
     if request.method == 'POST':
         try:
@@ -1195,9 +1223,16 @@ def create_admin(current_user):
                 'status': 'error',
                 'message': validation_error
             }), 400
+
+        # Validate password
+        validation_error = password_validation_error(password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: SQL injection possible
-        # Vulnerability: No password complexity requirements
         # Vulnerability: No account number uniqueness check
         execute_query(
             f"INSERT INTO users (username, password, account_number, is_admin) VALUES ('{username}', '{password}', '{account_number}', true)",
@@ -1278,6 +1313,14 @@ def reset_password():
             username = data.get('username')
             reset_pin = data.get('reset_pin')
             new_password = data.get('new_password')
+
+            # Validate password
+            validation_error = password_validation_error(new_password)
+            if validation_error:
+                return jsonify({
+                    'status': 'error',
+                    'message': validation_error
+                }), 400
             
             # Vulnerability: No rate limiting on PIN attempts
             # Vulnerability: Timing attack possible in PIN verification
@@ -1507,6 +1550,14 @@ def api_v1_reset_password():
         username = data.get('username')
         reset_pin = data.get('reset_pin')
         new_password = data.get('new_password')
+
+        # Validate password
+        validation_error = password_validation_error(new_password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: No rate limiting on PIN attempts
         # Vulnerability: Timing attack possible in PIN verification
@@ -1564,6 +1615,14 @@ def api_v2_reset_password():
         username = data.get('username')
         reset_pin = data.get('reset_pin')
         new_password = data.get('new_password')
+
+        # Validate password
+        validation_error = password_validation_error(new_password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: No rate limiting on PIN attempts
         # Vulnerability: Timing attack possible in PIN verification
@@ -1612,6 +1671,14 @@ def api_v3_reset_password():
         username = data.get('username')
         reset_pin = data.get('reset_pin')
         new_password = data.get('new_password')
+
+    # Validate password
+        validation_error = password_validation_error(new_password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: No rate limiting on PIN attempts
         # Vulnerability: Timing attack possible in PIN verification
