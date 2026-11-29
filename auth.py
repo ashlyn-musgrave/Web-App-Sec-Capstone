@@ -1,57 +1,72 @@
+
 from flask import jsonify, request
 import jwt
 import datetime
-import sqlite3  
+import sqlite3
+import os
 from functools import wraps
 
-# Vulnerable JWT implementation with common security issues
+# Security patch (BAC-02): Secure JWT configuration
+JWT_SECRET = os.environ["JWT_SECRET"]
 
-# Weak secret key (CWE-326)
-JWT_SECRET = "secret123"
+if len(JWT_SECRET.encode("utf-8")) < 32:
+    raise RuntimeError("JWT_SECRET must be at least 32 bytes")
 
-# Vulnerable algorithm selection - allows 'none' algorithm
-ALGORITHMS = ['HS256', 'none']
+ALGORITHMS = ['HS256']
+
 
 def generate_token(user_id, username, is_admin=False):
-    """
-    Generate a JWT token with weak implementation
-    Vulnerability: No token expiration (CWE-613)
-    """
+    """Generate a signed JWT with a limited lifetime."""
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+
     payload = {
         'user_id': user_id,
         'username': username,
         'is_admin': is_admin,
-        # Missing 'exp' claim - tokens never expire
-        'iat': datetime.datetime.utcnow()
+        'iat': now,
+        'exp': now + datetime.timedelta(hours=1)
     }
-    
-    # Vulnerability: Using a weak secret key
-    token = jwt.encode(payload, JWT_SECRET, algorithm='HS256')
-    return token
+
+    return jwt.encode(
+        payload,
+        JWT_SECRET,
+        algorithm='HS256'
+    )
+
 
 def verify_token(token):
-    """
-    Verify JWT token with multiple vulnerabilities
-    - Accepts 'none' algorithm (CWE-347)
-    - No signature verification in some cases
-    - No expiration check
-    """
+    """Verify JWT signature, algorithm, expiration and claims."""
+
     try:
-        # Vulnerability: Accepts any algorithm, including 'none'
-        payload = jwt.decode(token, JWT_SECRET, algorithms=ALGORITHMS)
-        return payload
-    except jwt.exceptions.InvalidSignatureError:
-        # Vulnerability: Still accepts tokens in some error cases
-        try:
-            # Second try without verification
-            payload = jwt.decode(token, options={'verify_signature': False})
-            return payload
-        except:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=ALGORITHMS,
+            options={
+                'require': [
+                    'exp',
+                    'iat',
+                    'user_id',
+                    'username',
+                    'is_admin'
+                ],
+                'verify_signature': True,
+                'verify_exp': True
+            }
+        )
+
+        if type(payload['user_id']) is not int:
             return None
-    except Exception as e:
-        # Vulnerability: Detailed error exposure in logs
-        print(f"Token verification error: {str(e)}")
+
+        if type(payload['is_admin']) is not bool:
+            return None
+
+        return payload
+
+    except jwt.exceptions.InvalidTokenError:
         return None
+
 
 
 def token_required(f):
