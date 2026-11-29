@@ -4,25 +4,30 @@ import datetime
 import sqlite3  
 from functools import wraps
 
+import os
+import secrets
+
 # Vulnerable JWT implementation with common security issues
 
-# Weak secret key (CWE-326)
-JWT_SECRET = "secret123"
+# Removed the hardcoded signing secret
+JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
 
-# Vulnerable algorithm selection - allows 'none' algorithm
-ALGORITHMS = ['HS256', 'none']
+# Removed 'none' as an option for algorithms, restrict to HS256
+ALGORITHMS = ['HS256']
 
 def generate_token(user_id, username, is_admin=False):
     """
     Generate a JWT token with weak implementation
     Vulnerability: No token expiration (CWE-613)
     """
+
     payload = {
         'user_id': user_id,
         'username': username,
         'is_admin': is_admin,
-        # Missing 'exp' claim - tokens never expire
-        'iat': datetime.datetime.utcnow()
+        'iat': datetime.datetime.now(datetime.timezone.utc),
+        # added an expiration claim. Token expires after 30 mins
+        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=30)
     }
     
     # Vulnerability: Using a weak secret key
@@ -37,17 +42,21 @@ def verify_token(token):
     - No expiration check
     """
     try:
-        # Vulnerability: Accepts any algorithm, including 'none'
-        payload = jwt.decode(token, JWT_SECRET, algorithms=ALGORITHMS)
+        # Token will be rejected immediately. removed fallback that removed signature verification
+        payload = jwt.decode(token, JWT_SECRET, algorithms=ALGORITHMS,
+                             options={
+                                 'require': [
+                                     'exp',
+                                     'iat',
+                                     'user_id',
+                                     'username',
+                                     'is_admin'
+                                 ]
+                             }
+                         )
         return payload
-    except jwt.exceptions.InvalidSignatureError:
-        # Vulnerability: Still accepts tokens in some error cases
-        try:
-            # Second try without verification
-            payload = jwt.decode(token, options={'verify_signature': False})
-            return payload
-        except:
-            return None
+    
+    # removed exception block that allowed forged tokens to be accepted
     except Exception as e:
         # Vulnerability: Detailed error exposure in logs
         print(f"Token verification error: {str(e)}")
@@ -105,8 +114,9 @@ def token_required(f):
     return decorated
 
 # New API endpoints with JWT authentication
-def init_auth_routes(app):
+def init_auth_routes(app, limiter):
     @app.route('/api/login', methods=['POST'])
+    @limiter.limit("5 per minute")
     def api_login():
         auth = request.get_json()
         suspension_message = 'Your account has been suspended, contact support or walk in to any of our branch to resolve the issue'

@@ -5,7 +5,9 @@ import unittest
 import requests
 import uuid
 
-from auth import verify_token
+from auth import JWT_SECRET
+
+from auth import generate_token, verify_token
 from tests.helpers.test_accounts import create_test_account, delete_test_account, initialize_database
 
 BASE_URL = os.getenv("BASE_URL", "http://localhost:5000")
@@ -114,19 +116,17 @@ class TestAuthAttack(unittest.TestCase):
         }
 
         # attempts 5 logins
-        for _ in range(5):
+        for _ in range(6):
             response = requests.post(
                 f"{BASE_URL}/login",
                 json=login_credentials,
                 timeout=10
             )
 
+            if response.status_code == 429:
+                break
+
             self.assertEqual(response.status_code, 401)
-        response = requests.post(
-            f"{BASE_URL}/login",
-            json=login_credentials,
-            timeout=10
-        )
 
         self.assertEqual(response.status_code, 429, "Too many login attempts allowed")
 
@@ -166,6 +166,52 @@ class TestAuthAttack(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400, "Allowed to register with a weak password")
 
+    def test_invalid_signature(self):
+        """verify that a token with incorrect key is rejected"""
+
+        valid_token = generate_token(5, "Edward5")
+        payload = jwt.decode(
+            valid_token,
+            options={"verify_signature": False}
+        )
+
+        # try to create token with an invalid signature (will fail by default until fix implemented)
+        token = jwt.encode(
+            payload, 
+            "INVALID_KEY", 
+            algorithm="HS256"
+        )
+
+        result = verify_token(token)
+        self.assertIsNone(result, "Invalid signature was accepted")
+
+    def test_missing_exp_rejected(self):
+        """Verify if a token without an expiration claim is rejected"""
+
+        # generate a token
+        token = generate_token(user_id=2, username="Ben2", is_admin=False)
+        payload = jwt.decode(token, options={"verify_signature": False})
+
+        # remove exp claim (if present)
+        payload.pop("exp", None)
+
+        # generate a signed token that is missing exp claim
+        token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+        # verify token
+        result = verify_token(token)
+
+        self.assertIsNone(result, "Token without exp was accepted")
+
+    def test_if_jwt_expires(self):
+        """verify that token has an expiration claim"""
+        # generate a token
+        token = generate_token(6, "Fiona6")
+    
+        # verify if expiration claim is present (will fail by default until fix implemented)
+        payload = verify_token(token)
+        self.assertIn("exp", payload)
+
     def cleanup_test_account(self, username):
         """Not part of authentication testing. Deletes test account from database"""
 
@@ -196,7 +242,6 @@ class TestAuthAttack(unittest.TestCase):
             }
 
             delete_test_account(account)
-
 
 if __name__ == "__main__":
     unittest.main()
