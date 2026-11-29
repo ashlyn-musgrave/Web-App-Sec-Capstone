@@ -1462,14 +1462,21 @@ def api_v3_forgot_password():
             'message': str(e)
         }), 500
 
-# API endpoint to get user details (for admin modal)
+
+# API endpoint to get user details (REVISED)
 @app.route('/api/v3/user/<int:user_id>', methods=['GET'])
 @token_required
 def api_v3_get_user(current_user, user_id):
-    """Get user details by ID - Vulnerable to IDOR"""
+    """Get user details with object-level authorization."""
     try:
-        # Vulnerability: No authorization check - any user can fetch any user's details
-        # This is an IDOR (Insecure Direct Object Reference) vulnerability
+        # Security patch (BAC-01): Enforce object-level authorization
+        # Customers may only access their own records
+        if current_user.get('user_id') != user_id:
+            return jsonify({
+                'status': 'error',
+                'message': 'Access denied'
+            }), 403
+
         user = execute_query(
             "SELECT * FROM users WHERE id = %s",
             (user_id,)
@@ -1493,11 +1500,13 @@ def api_v3_get_user(current_user, user_id):
                 'status': 'error',
                 'message': 'User not found'
             }), 404
-    except Exception as e:
+
+    except Exception:
         return jsonify({
             'status': 'error',
-            'message': str(e)
+            'message': 'Internal server error'
         }), 500
+
 
 # V1 API for reset password
 @app.route('/api/v1/reset-password', methods=['POST'])
