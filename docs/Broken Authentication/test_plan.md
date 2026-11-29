@@ -38,4 +38,4 @@ These tests will all** fail until security improvements are implemented
 
 8 - test_if_jwt_expires: Verifies if a token is generated with an expiration claim
 
-** test_unsigned_token will PASS before app hardening. This occurs because the app accepts unsigned tokens if a signature is not present (a vulnerability). This test verifies that the fix is working after the app has been improved
+** test_unsigned_token will PASS before app hardening. This occurs because the app accepts unsigned tokens if a signature is not present (a vulnerability). Whether or not the test "passes" depends on the error message received
