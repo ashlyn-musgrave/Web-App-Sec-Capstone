@@ -1804,37 +1804,42 @@ def get_virtual_cards(current_user):
             'message': str(e)
         }), 500
 
+
 @app.route('/api/virtual-cards/<int:card_id>/toggle-freeze', methods=['POST'])
 @token_required
 def toggle_card_freeze(current_user, card_id):
+    """Toggle freeze status only for cards owned by the authenticated user."""
     try:
-        # Vulnerability: No CSRF protection
-        # Vulnerability: BOLA - no verification if card belongs to user
-        query = f"""
-            UPDATE virtual_cards 
-            SET is_frozen = NOT is_frozen 
-            WHERE id = {card_id}
+        # Security patch (BAC-03): Enforce virtual card ownership
+        user_id = current_user['user_id']
+
+        # Parameterized query with object-level authorization
+        query = """
+            UPDATE virtual_cards
+            SET is_frozen = NOT is_frozen
+            WHERE id = %s AND user_id = %s
             RETURNING is_frozen
         """
-        
-        result = execute_query(query)
-        
+
+        result = execute_query(query, (card_id, user_id))
+
         if result:
             return jsonify({
                 'status': 'success',
                 'message': f"Card {'frozen' if result[0][0] else 'unfrozen'} successfully"
             })
-            
+
         return jsonify({
             'status': 'error',
             'message': 'Card not found'
         }), 404
-        
-    except Exception as e:
+
+    except Exception:
         return jsonify({
             'status': 'error',
-            'message': str(e)
+            'message': 'Internal server error'
         }), 500
+
 
 @app.route('/api/virtual-cards/<int:card_id>/transactions', methods=['GET'])
 @token_required
