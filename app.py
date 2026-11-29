@@ -417,11 +417,15 @@ def login():
             
             print(f"Login attempt - Username: {username}")  # Debug print
             
-            # SQL Injection vulnerability (intentionally vulnerable)
-            query = f"SELECT * FROM users WHERE username='{username}' AND password='{password}'"
+            # SQL Injection vulnerability (intentionally vulnerable) - Fixed
+            query = """
+            SELECT *
+            FROM users
+            WHERE username = %s AND password = %s
+            """
             print(f"Debug - Login query: {query}")  # Debug print
             
-            user = execute_query(query)
+            user = execute_query(query, (username, password))
             print(f"Debug - Query result: {user}")  # Debug print
             
             if user and len(user) > 0:
@@ -527,9 +531,14 @@ def check_balance(account_number):
     # Broken Object Level Authorization (BOLA) vulnerability
     # No authentication check, anyone can check any account balance
     try:
-        # Vulnerability: SQL Injection possible
+        # Vulnerability: SQL Injection possible - Fixed
         user = execute_query(
-            f"SELECT username, balance FROM users WHERE account_number='{account_number}'"
+            """
+            SELECT username, balance
+            FROM users
+            WHERE account_number = %s
+            """,
+            (account_number,)
         )
         
         if user:
@@ -560,6 +569,30 @@ def transfer(current_user):
         # Vulnerability: Negative amounts allowed
         amount = float(data.get('amount'))
         to_account = data.get('to_account')
+
+        # Fixed SQL Injection Vulnerability - Verifies account
+        # Validate destination account
+        if not isinstance(to_account, str) or not to_account.strip():
+            return jsonify({
+                'status': 'error',
+                'message': 'Invalid destination account'
+            }), 400
+        
+        # Verify destination account exists
+        recipient = execute_query(
+            """
+            SELECT id
+            FROM users
+            WHERE account_number = %s
+            """,
+            (to_account,)
+        )
+
+        if not recipient:
+            return jsonify({
+                'status': 'error',
+                'message': 'Destination account not found'
+            }), 404
         
         # Get sender's account number
         # Race condition vulnerability in checking balance
@@ -621,9 +654,9 @@ def transfer(current_user):
 @app.route('/transactions/<account_number>')
 def get_transaction_history(account_number):
     # Vulnerability: No authentication required (BOLA)
-    # Vulnerability: SQL Injection possible
+    # Vulnerability: SQL Injection possible - Fixed
     try:
-        query = f"""
+        query = """
             SELECT 
                 id,
                 from_account,
@@ -633,11 +666,14 @@ def get_transaction_history(account_number):
                 transaction_type,
                 description
             FROM transactions 
-            WHERE from_account='{account_number}' OR to_account='{account_number}'
+            WHERE from_account = %s OR to_account = %s
             ORDER BY timestamp DESC
         """
         
-        transactions = execute_query(query)
+        transactions = execute_query(
+            query,
+            (account_number, account_number)
+        )
         
         # Vulnerability: Information disclosure
         transaction_list = [{
@@ -2127,27 +2163,48 @@ def create_bill_payment(current_user):
         
         # Get required fields
         biller_id = data.get('biller_id')
+
+        # Validates biller ID is a positive integer
+        try:
+            if isinstance(biller_id, bool):
+                raise ValueError
+            
+            biller_id = int(biller_id)
+
+            if biller_id <= 0:
+                raise ValueError
+            
+        except (TypeError, ValueError):
+            return jsonify({
+                'status': 'error',
+                'message': 'Invalid biller ID'
+            }), 400
+        
         amount = float(data.get('amount'))
         payment_method = data.get('payment_method')
         card_id = data.get('card_id') if payment_method == 'virtual_card' else None
 
-        payer_query = f"""
+        # Fixed SQL Injection Vulnerability- Paramaterized biller/payer queries
+        payer_query = """
             SELECT id, username, account_number, balance
             FROM users
-            WHERE id = {current_user['user_id']}
+            WHERE id = %s
         """
-        payer = execute_query(payer_query)
+        payer = execute_query(
+            payer_query,
+            (current_user['user_id'])
+        )
 
-        biller_query = f"""
+        biller_query = """
             SELECT
                 b.account_number,
                 b.name,
                 bc.name
             FROM billers b
             JOIN bill_categories bc ON b.category_id = bc.id
-            WHERE b.id = {biller_id}
+            WHERE b.id = %s
         """
-        biller = execute_query(biller_query)
+        biller = execute_query(biller_query, (biller_id,))
 
         if not payer or not biller:
             return jsonify({
@@ -2169,13 +2226,19 @@ def create_bill_payment(current_user):
         
         if payment_method == 'virtual_card' and card_id:
             # Vulnerability: BOLA - no verification if card belongs to user
-            # Vulnerability: SQL injection possible
-            card_query = f"""
+            # Vulnerability: SQL injection possible - Fixed
+            card_query = """
                 SELECT current_balance, card_limit, is_frozen 
                 FROM virtual_cards 
-                WHERE id = {card_id}
+                WHERE id = %s
             """
-            card = execute_query(card_query)[0]
+            card = execute_query(card_query, (card_id,))
+
+            if not card:
+                return jsonify({
+                    'status': 'error',
+                    'message': 'Card not found'
+                }), 404
             
             if card[2]:  # is_frozen
                 return jsonify({
