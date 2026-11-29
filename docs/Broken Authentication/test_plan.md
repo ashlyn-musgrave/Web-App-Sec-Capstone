@@ -28,7 +28,7 @@ These tests will all** fail until security improvements are implemented
 
 3 - test_login_rate_limit: Attempts to log in to user account 10 times with incorrect credentials
 
-4 - test_unsigned_token: Attempts to verify a token without a signature
+4 - test_unsigned_token: Attempts to verify a token without a signature**
 
 5 - test_weak_passwords: Attempts to create a new user account with a weak password
 
@@ -38,4 +38,4 @@ These tests will all** fail until security improvements are implemented
 
 8 - test_if_jwt_expires: Verifies if a token is generated with an expiration claim
 
-** test_invalid_signature will PASS before app hardening. This occurs because the app accepts unsigned tokens if a signature is not present (a vulnerability). This test verifies that the fix is working after the app has been improved
+** test_unsigned_token will PASS before app hardening. This occurs because the app accepts unsigned tokens if a signature is not present (a vulnerability). This test verifies that the fix is working after the app has been improved
