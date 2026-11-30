@@ -246,19 +246,5 @@ class TestBrokenAccessControl(unittest.TestCase):
                 )
 
 
-
-    def test_bac_04_function_level_access_control(self):
-        """Restricted functions must enforce authorization."""
-        pass
-
-    def test_bac_05_forced_browsing(self):
-        """Restricted pages must reject unauthorized access."""
-        pass
-
-    def test_bac_06_parameter_tampering(self):
-        """User-controlled parameters must not grant privileges."""
-        pass
-
-
 if __name__ == "__main__":
     unittest.main()
