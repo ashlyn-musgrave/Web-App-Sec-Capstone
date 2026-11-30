@@ -11,6 +11,14 @@ import auth
 from werkzeug.utils import secure_filename 
 from flask_swagger_ui import get_swaggerui_blueprint
 from flask_cors import CORS
+
+# --- Added for login rate limiting (authentication) --------
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+# ----Added for password validation (authentication) ---------
+from password_validation import password_validation_error
+
 from database import (
     init_connection_pool,
     init_db,
@@ -35,6 +43,14 @@ load_dotenv()
 
 # Initialize Flask app
 app = Flask(__name__)
+
+# Initialize the rate limiter
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri="memory://"
+)
+
 CORS(app)
 
 # Initialize database connection pool
@@ -68,7 +84,7 @@ swaggerui_blueprint = get_swaggerui_blueprint(
 )
 
 app.register_blueprint(swaggerui_blueprint, url_prefix=SWAGGER_URL)
-init_auth_routes(app)
+init_auth_routes(app, limiter)
 init_merchant_payment_routes(app)
 
 # Hardcoded secret key (CWE-798)
@@ -333,6 +349,16 @@ def register():
                     'status': 'error',
                     'message': validation_error
                 }), 400
+
+            # Get and validate password
+            password = user_data.get('password')
+            validation_error = password_validation_error(password)
+
+            if validation_error:
+                return jsonify({
+                    'status': 'error',
+                    'message': validation_error
+                }), 400
             
             # Check if username exists
             existing_user = execute_query(
@@ -407,6 +433,8 @@ def register():
     return render_template('register.html')
 
 @app.route('/login', methods=['GET', 'POST'])
+# Apply rate limiter to login route
+@limiter.limit("5 per minute", methods=["POST"])
 def login():
     if request.method == 'POST':
         try:
@@ -417,11 +445,15 @@ def login():
             
             print(f"Login attempt - Username: {username}")  # Debug print
             
-            # SQL Injection vulnerability (intentionally vulnerable)
-            query = f"SELECT * FROM users WHERE username='{username}' AND password='{password}'"
+            # SQL Injection vulnerability (intentionally vulnerable) - Fixed
+            query = """
+            SELECT *
+            FROM users
+            WHERE username = %s AND password = %s
+            """
             print(f"Debug - Login query: {query}")  # Debug print
             
-            user = execute_query(query)
+            user = execute_query(query, (username, password))
             print(f"Debug - Query result: {user}")  # Debug print
             
             if user and len(user) > 0:
@@ -527,9 +559,14 @@ def check_balance(account_number):
     # Broken Object Level Authorization (BOLA) vulnerability
     # No authentication check, anyone can check any account balance
     try:
-        # Vulnerability: SQL Injection possible
+        # Vulnerability: SQL Injection possible - Fixed
         user = execute_query(
-            f"SELECT username, balance FROM users WHERE account_number='{account_number}'"
+            """
+            SELECT username, balance
+            FROM users
+            WHERE account_number = %s
+            """,
+            (account_number,)
         )
         
         if user:
@@ -560,6 +597,30 @@ def transfer(current_user):
         # Vulnerability: Negative amounts allowed
         amount = float(data.get('amount'))
         to_account = data.get('to_account')
+
+        # Fixed SQL Injection Vulnerability - Verifies account
+        # Validate destination account
+        if not isinstance(to_account, str) or not to_account.strip():
+            return jsonify({
+                'status': 'error',
+                'message': 'Invalid destination account'
+            }), 400
+        
+        # Verify destination account exists
+        recipient = execute_query(
+            """
+            SELECT id
+            FROM users
+            WHERE account_number = %s
+            """,
+            (to_account,)
+        )
+
+        if not recipient:
+            return jsonify({
+                'status': 'error',
+                'message': 'Destination account not found'
+            }), 404
         
         # Get sender's account number
         # Race condition vulnerability in checking balance
@@ -621,9 +682,9 @@ def transfer(current_user):
 @app.route('/transactions/<account_number>')
 def get_transaction_history(account_number):
     # Vulnerability: No authentication required (BOLA)
-    # Vulnerability: SQL Injection possible
+    # Vulnerability: SQL Injection possible - Fixed
     try:
-        query = f"""
+        query = """
             SELECT 
                 id,
                 from_account,
@@ -633,11 +694,14 @@ def get_transaction_history(account_number):
                 transaction_type,
                 description
             FROM transactions 
-            WHERE from_account='{account_number}' OR to_account='{account_number}'
+            WHERE from_account = %s OR to_account = %s
             ORDER BY timestamp DESC
         """
         
-        transactions = execute_query(query)
+        transactions = execute_query(
+            query,
+            (account_number, account_number)
+        )
         
         # Vulnerability: Information disclosure
         transaction_list = [{
@@ -1195,9 +1259,16 @@ def create_admin(current_user):
                 'status': 'error',
                 'message': validation_error
             }), 400
+
+        # Validate password
+        validation_error = password_validation_error(password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: SQL injection possible
-        # Vulnerability: No password complexity requirements
         # Vulnerability: No account number uniqueness check
         execute_query(
             f"INSERT INTO users (username, password, account_number, is_admin) VALUES ('{username}', '{password}', '{account_number}', true)",
@@ -1278,6 +1349,14 @@ def reset_password():
             username = data.get('username')
             reset_pin = data.get('reset_pin')
             new_password = data.get('new_password')
+
+            # Validate password
+            validation_error = password_validation_error(new_password)
+            if validation_error:
+                return jsonify({
+                    'status': 'error',
+                    'message': validation_error
+                }), 400
             
             # Vulnerability: No rate limiting on PIN attempts
             # Vulnerability: Timing attack possible in PIN verification
@@ -1516,6 +1595,14 @@ def api_v1_reset_password():
         username = data.get('username')
         reset_pin = data.get('reset_pin')
         new_password = data.get('new_password')
+
+        # Validate password
+        validation_error = password_validation_error(new_password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: No rate limiting on PIN attempts
         # Vulnerability: Timing attack possible in PIN verification
@@ -1573,6 +1660,14 @@ def api_v2_reset_password():
         username = data.get('username')
         reset_pin = data.get('reset_pin')
         new_password = data.get('new_password')
+
+        # Validate password
+        validation_error = password_validation_error(new_password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: No rate limiting on PIN attempts
         # Vulnerability: Timing attack possible in PIN verification
@@ -1621,6 +1716,14 @@ def api_v3_reset_password():
         username = data.get('username')
         reset_pin = data.get('reset_pin')
         new_password = data.get('new_password')
+
+    # Validate password
+        validation_error = password_validation_error(new_password)
+        if validation_error:
+            return jsonify({
+                'status': 'error',
+                'message': validation_error
+            }), 400
         
         # Vulnerability: No rate limiting on PIN attempts
         # Vulnerability: Timing attack possible in PIN verification
@@ -2141,27 +2244,48 @@ def create_bill_payment(current_user):
         
         # Get required fields
         biller_id = data.get('biller_id')
+
+        # Validates biller ID is a positive integer
+        try:
+            if isinstance(biller_id, bool):
+                raise ValueError
+            
+            biller_id = int(biller_id)
+
+            if biller_id <= 0:
+                raise ValueError
+            
+        except (TypeError, ValueError):
+            return jsonify({
+                'status': 'error',
+                'message': 'Invalid biller ID'
+            }), 400
+        
         amount = float(data.get('amount'))
         payment_method = data.get('payment_method')
         card_id = data.get('card_id') if payment_method == 'virtual_card' else None
 
-        payer_query = f"""
+        # Fixed SQL Injection Vulnerability- Paramaterized biller/payer queries
+        payer_query = """
             SELECT id, username, account_number, balance
             FROM users
-            WHERE id = {current_user['user_id']}
+            WHERE id = %s
         """
-        payer = execute_query(payer_query)
+        payer = execute_query(
+            payer_query,
+            (current_user['user_id'])
+        )
 
-        biller_query = f"""
+        biller_query = """
             SELECT
                 b.account_number,
                 b.name,
                 bc.name
             FROM billers b
             JOIN bill_categories bc ON b.category_id = bc.id
-            WHERE b.id = {biller_id}
+            WHERE b.id = %s
         """
-        biller = execute_query(biller_query)
+        biller = execute_query(biller_query, (biller_id,))
 
         if not payer or not biller:
             return jsonify({
@@ -2183,13 +2307,19 @@ def create_bill_payment(current_user):
         
         if payment_method == 'virtual_card' and card_id:
             # Vulnerability: BOLA - no verification if card belongs to user
-            # Vulnerability: SQL injection possible
-            card_query = f"""
+            # Vulnerability: SQL injection possible - Fixed
+            card_query = """
                 SELECT current_balance, card_limit, is_frozen 
                 FROM virtual_cards 
-                WHERE id = {card_id}
+                WHERE id = %s
             """
-            card = execute_query(card_query)[0]
+            card = execute_query(card_query, (card_id,))
+
+            if not card:
+                return jsonify({
+                    'status': 'error',
+                    'message': 'Card not found'
+                }), 404
             
             if card[2]:  # is_frozen
                 return jsonify({

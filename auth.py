@@ -25,7 +25,7 @@ def generate_token(user_id, username, is_admin=False):
         'username': username,
         'is_admin': is_admin,
         'iat': now,
-        'exp': now + datetime.timedelta(hours=1)
+        'exp': now + datetime.timedelta(minutes=30)
     }
 
     return jwt.encode(
@@ -107,7 +107,7 @@ def token_required(f):
             if current_user is None:
                 return jsonify({'error': 'Invalid token'}), 401
                 
-            # Vulnerability: No token expiration check
+            # Token signature, expiration, and claims have been validated
             return f(current_user, *args, **kwargs)
             
         except Exception as e:
@@ -120,8 +120,9 @@ def token_required(f):
     return decorated
 
 # New API endpoints with JWT authentication
-def init_auth_routes(app):
+def init_auth_routes(app, limiter):
     @app.route('/api/login', methods=['POST'])
+    @limiter.limit("5 per minute")
     def api_login():
         auth = request.get_json()
         suspension_message = 'Your account has been suspended, contact support or walk in to any of our branch to resolve the issue'
@@ -144,7 +145,7 @@ def init_auth_routes(app):
             return jsonify({'error': suspension_message}), 403
             
         # Generate token
-        token = generate_token(user[0], user[1], user[5])
+        token = generate_token(user[0], user[1], bool(user[5]))
         
         # Vulnerability: Exposed sensitive data in response
         return jsonify({
