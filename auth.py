@@ -1,66 +1,72 @@
+
 from flask import jsonify, request
 import jwt
 import datetime
-import sqlite3  
+import sqlite3
+import os
 from functools import wraps
 
-import os
-import secrets
+# Security patch (BAC-02): Secure JWT configuration
+JWT_SECRET = os.environ["JWT_SECRET"]
 
-# Vulnerable JWT implementation with common security issues
+if len(JWT_SECRET.encode("utf-8")) < 32:
+    raise RuntimeError("JWT_SECRET must be at least 32 bytes")
 
-# Removed the hardcoded signing secret
-JWT_SECRET = os.getenv("JWT_SECRET") or secrets.token_hex(32)
-
-# Removed 'none' as an option for algorithms, restrict to HS256
 ALGORITHMS = ['HS256']
 
+
 def generate_token(user_id, username, is_admin=False):
-    """
-    Generate a JWT token with weak implementation
-    Vulnerability: No token expiration (CWE-613)
-    """
+    """Generate a signed JWT with a limited lifetime."""
+
+    now = datetime.datetime.now(datetime.timezone.utc)
 
     payload = {
         'user_id': user_id,
         'username': username,
         'is_admin': is_admin,
-        'iat': datetime.datetime.now(datetime.timezone.utc),
-        # added an expiration claim. Token expires after 30 mins
-        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=30)
+        'iat': now,
+        'exp': now + datetime.timedelta(minutes=30)
     }
-    
-    # Vulnerability: Using a weak secret key
-    token = jwt.encode(payload, JWT_SECRET, algorithm='HS256')
-    return token
+
+    return jwt.encode(
+        payload,
+        JWT_SECRET,
+        algorithm='HS256'
+    )
+
 
 def verify_token(token):
-    """
-    Verify JWT token with multiple vulnerabilities
-    - Accepts 'none' algorithm (CWE-347)
-    - No signature verification in some cases
-    - No expiration check
-    """
+    """Verify JWT signature, algorithm, expiration and claims."""
+
     try:
-        # Token will be rejected immediately. removed fallback that removed signature verification
-        payload = jwt.decode(token, JWT_SECRET, algorithms=ALGORITHMS,
-                             options={
-                                 'require': [
-                                     'exp',
-                                     'iat',
-                                     'user_id',
-                                     'username',
-                                     'is_admin'
-                                 ]
-                             }
-                         )
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=ALGORITHMS,
+            options={
+                'require': [
+                    'exp',
+                    'iat',
+                    'user_id',
+                    'username',
+                    'is_admin'
+                ],
+                'verify_signature': True,
+                'verify_exp': True
+            }
+        )
+
+        if type(payload['user_id']) is not int:
+            return None
+
+        if type(payload['is_admin']) is not bool:
+            return None
+
         return payload
-    
-    # removed exception block that allowed forged tokens to be accepted
-    except Exception as e:
-        # Vulnerability: Detailed error exposure in logs
-        print(f"Token verification error: {str(e)}")
+
+    except jwt.exceptions.InvalidTokenError:
         return None
+
 
 
 def token_required(f):
@@ -101,7 +107,7 @@ def token_required(f):
             if current_user is None:
                 return jsonify({'error': 'Invalid token'}), 401
                 
-            # Vulnerability: No token expiration check
+            # Token signature, expiration, and claims have been validated
             return f(current_user, *args, **kwargs)
             
         except Exception as e:
@@ -139,7 +145,7 @@ def init_auth_routes(app, limiter):
             return jsonify({'error': suspension_message}), 403
             
         # Generate token
-        token = generate_token(user[0], user[1], user[5])
+        token = generate_token(user[0], user[1], bool(user[5]))
         
         # Vulnerability: Exposed sensitive data in response
         return jsonify({

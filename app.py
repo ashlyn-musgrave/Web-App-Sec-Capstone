@@ -1541,14 +1541,21 @@ def api_v3_forgot_password():
             'message': str(e)
         }), 500
 
-# API endpoint to get user details (for admin modal)
+
+# API endpoint to get user details (REVISED)
 @app.route('/api/v3/user/<int:user_id>', methods=['GET'])
 @token_required
 def api_v3_get_user(current_user, user_id):
-    """Get user details by ID - Vulnerable to IDOR"""
+    """Get user details with object-level authorization."""
     try:
-        # Vulnerability: No authorization check - any user can fetch any user's details
-        # This is an IDOR (Insecure Direct Object Reference) vulnerability
+        # Security patch (BAC-01): Enforce object-level authorization
+        # Customers may only access their own records
+        if current_user.get('user_id') != user_id:
+            return jsonify({
+                'status': 'error',
+                'message': 'Access denied'
+            }), 403
+
         user = execute_query(
             "SELECT * FROM users WHERE id = %s",
             (user_id,)
@@ -1572,11 +1579,13 @@ def api_v3_get_user(current_user, user_id):
                 'status': 'error',
                 'message': 'User not found'
             }), 404
-    except Exception as e:
+
+    except Exception:
         return jsonify({
             'status': 'error',
-            'message': str(e)
+            'message': 'Internal server error'
         }), 500
+
 
 # V1 API for reset password
 @app.route('/api/v1/reset-password', methods=['POST'])
@@ -1898,37 +1907,42 @@ def get_virtual_cards(current_user):
             'message': str(e)
         }), 500
 
+
 @app.route('/api/virtual-cards/<int:card_id>/toggle-freeze', methods=['POST'])
 @token_required
 def toggle_card_freeze(current_user, card_id):
+    """Toggle freeze status only for cards owned by the authenticated user."""
     try:
-        # Vulnerability: No CSRF protection
-        # Vulnerability: BOLA - no verification if card belongs to user
-        query = f"""
-            UPDATE virtual_cards 
-            SET is_frozen = NOT is_frozen 
-            WHERE id = {card_id}
+        # Security patch (BAC-03): Enforce virtual card ownership
+        user_id = current_user['user_id']
+
+        # Parameterized query with object-level authorization
+        query = """
+            UPDATE virtual_cards
+            SET is_frozen = NOT is_frozen
+            WHERE id = %s AND user_id = %s
             RETURNING is_frozen
         """
-        
-        result = execute_query(query)
-        
+
+        result = execute_query(query, (card_id, user_id))
+
         if result:
             return jsonify({
                 'status': 'success',
                 'message': f"Card {'frozen' if result[0][0] else 'unfrozen'} successfully"
             })
-            
+
         return jsonify({
             'status': 'error',
             'message': 'Card not found'
         }), 404
-        
-    except Exception as e:
+
+    except Exception:
         return jsonify({
             'status': 'error',
-            'message': str(e)
+            'message': 'Internal server error'
         }), 500
+
 
 @app.route('/api/virtual-cards/<int:card_id>/transactions', methods=['GET'])
 @token_required
