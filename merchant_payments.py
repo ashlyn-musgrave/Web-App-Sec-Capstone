@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
 import random
@@ -9,7 +9,7 @@ from flask import jsonify, redirect, render_template, request
 import jwt
 
 import auth
-from auth import verify_token
+from auth import verify_merchant_token
 from database import execute_query
 
 
@@ -31,12 +31,15 @@ def generate_merchant_token(merchant):
     Generate a weak merchant JWT.
     merchant tuple shape: id, name, email, api_key, is_active, created_at
     """
+    now = datetime.now(timezone.utc)
+
     payload = {
         'merchant_id': merchant[0],
         'merchant_name': merchant[1],
         'merchant_email': merchant[2],
         'is_merchant': True,
-        'iat': datetime.utcnow()
+        'iat': now,
+        'exp': now + timedelta(minutes=30)
     }
     return jwt.encode(payload, auth.JWT_SECRET, algorithm='HS256')
 
@@ -70,7 +73,7 @@ def get_merchant_from_request():
     auth_header = request.headers.get('Authorization')
     if auth_header and auth_header.startswith('Bearer '):
         token = auth_header.split(' ')[1]
-        payload = verify_token(token)
+        payload = verify_merchant_token(token)
         if payload and payload.get('is_merchant'):
             merchant_id = payload.get('merchant_id')
             query = f"""

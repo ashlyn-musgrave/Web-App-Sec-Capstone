@@ -67,7 +67,32 @@ def verify_token(token):
     except jwt.exceptions.InvalidTokenError:
         return None
 
+def verify_merchant_token(token):
+    try:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=['HS256'],
+            options={
+                'require': [
+                    'exp',
+                    'iat',
+                    'merchant_id',
+                    'is_merchant'
+                ]
+            }
+        )
 
+        if payload['is_merchant'] is not True:
+            return None
+
+        if type(payload['merchant_id']) is not int:
+            return None
+
+        return payload
+
+    except jwt.exceptions.InvalidTokenError:
+        return None
 
 def token_required(f):
     @wraps(f)
