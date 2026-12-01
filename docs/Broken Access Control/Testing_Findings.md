@@ -21,6 +21,8 @@
 **Conclusion**: The test failed as expected for an intentionally vulnerable application, demonstrating an IDOR vulnerability in VulnBank.
 
 
+
+
 ### BAC-02: Vertical Privilege Escalation — JWT Forgery
 
 **Vulnerability:** Broken Access Control / Insecure JWT Verification
@@ -42,6 +44,8 @@
 **Recommended remediation:** Remove the insecure signature-verification fallback. Require a valid signature, enforce a strict algorithm allowlist, use a strong secret key, and validate token expiration. Administrator authorization should also be enforced server-side.
 
 **Conclusion:** BAC-02 failed its security assertion, demonstrating that VulnBank accepts forged JWTs containing unauthorized administrator claims. Additional endpoint-level testing would establish whether those claims permit access to administrator-only functionality.
+
+
 
 
 ### BAC-03: Horizontal Privilege Escalation — Unauthorized Virtual Card Modification
