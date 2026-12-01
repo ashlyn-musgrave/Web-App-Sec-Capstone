@@ -38,26 +38,3 @@ Code Snip (lines 1804-1809):
 Finding; The update uses the card ID without verifying ownership. The problem is that the query selects the card using only its ID. It does not include a condition requiring the card to belong to the authenticated user. As a result, a customer may be able to freeze or unfreeze another customer's virtual card.
 
 
-
------------------------------------
-
-
-
-#### BAC-04: Missing function-level access control 
-
-VulnBank endpoint: GET /debug/users
-
-Finding: No authenticaion or adminitrative authorization is required by the route itself 
-
-#### BAC-05: Forced Browsing
-
-VulnBank endpoint: GET /transactions/<account_number>
-
-Finding: The route is directly accessible without an authentication decorator 
-
-#### BAC-06: Parameter tampering 
-
-VulnBank endpoint: POST /api/virtual-cards/<card_id>/update-limit
-
-Finding: The endpoint constructs updates from user-supplied fields without an allowlist
-
