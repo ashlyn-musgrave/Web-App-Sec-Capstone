@@ -12,7 +12,7 @@ from tests.helpers.test_transactions import (
     delete_test_transactions
 )
 
-BASE_URL = "http://localhost:5000"
+BASE_URL = os.getenv("BASE_URL", "http://localhost:5000")
 
 
 class TestSQLInjection(unittest.TestCase):
