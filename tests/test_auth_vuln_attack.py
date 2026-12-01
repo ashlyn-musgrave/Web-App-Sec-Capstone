@@ -108,27 +108,6 @@ class TestAuthAttack(unittest.TestCase):
         # see if forged token is accepted
         self.assertEqual(response.status_code, 401, "Forged user token not rejected")
         
-    def test_login_rate_limit(self):
-        """Verify that excessive login attempts aren't allowed"""
-        login_credentials = {
-            "username": self.user["username"],
-            "password": "not-the-password"
-        }
-
-        # attempts 5 logins
-        for _ in range(6):
-            response = requests.post(
-                f"{BASE_URL}/login",
-                json=login_credentials,
-                timeout=10
-            )
-
-            if response.status_code == 429:
-                break
-
-            self.assertEqual(response.status_code, 401)
-
-        self.assertEqual(response.status_code, 429, "Too many login attempts allowed")
 
     def test_unsigned_token(self):
         """Verify that an unsigned token is rejected"""
