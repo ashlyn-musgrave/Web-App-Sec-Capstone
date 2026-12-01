@@ -1,6 +1,18 @@
 # Testing Plan for Broken Authentication
 
-Baseline Test Cases:
+### Vulnerabilities Identified in the App:
+
+1 - Predictable and hardcoded signing secret
+
+2 - Improper token signature validation
+
+3 - Missing token expiration requirements
+
+4 - Weak password requirements
+
+5 - No login rate limiting
+
+### Baseline Test Cases:
 
 These tests should always pass (before and after app is hardened)
 
@@ -18,7 +30,7 @@ These tests should always pass (before and after app is hardened)
 
 7 - test_token_has_issued_time: Token should contain the time it was issued
 
-Broken Authentication Test Cases:
+### Broken Authentication Test Cases:
 
 These tests will all** fail until security improvements are implemented
 
